@@ -1,0 +1,26 @@
+\documentclass[12pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[french]{babel}
+\usepackage{hyperref}
+
+\title{PPE Compliance Detector}
+\author{Projet universitaire}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\section{Objectif}
+D\'etecter les travailleurs et les \'equipements de protection individuelle dans
+des images, puis produire un verdict de conformit\'e.
+
+\section{Données et méthode}
+Le projet utilise le jeu Construction-PPE au format YOLO. Les donn\'ees sont
+versionn\'ees avec DVC et les exp\'eriences sont configur\'ees dans \texttt{params.yaml}.
+
+\section{Déploiement}
+Le mod\`ele est entra\^{\i}n\'e avec Ultralytics YOLO, export\'e en ONNX et servi par
+FastAPI avec ONNX Runtime.
+
+\end{document}

@@ -1,0 +1,17 @@
+.git
+.venv
+venv
+__pycache__
+*.py[cod]
+.pytest_cache
+.coverage
+.env
+data
+models
+mlruns
+mlartifacts
+mlflow.db
+runs
+node_modules
+frontend/dist
+reports/figures

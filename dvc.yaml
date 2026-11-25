@@ -1,0 +1,94 @@
+stages:
+  download:
+    cmd: python -m src.data.dataset download
+    deps:
+      - src/data/dataset.py
+    outs:
+      - data/raw
+
+  prepare:
+    cmd: python -m src.data.dataset prepare
+    deps:
+      - src/data/dataset.py
+      - data/raw
+    params:
+      - data
+    outs:
+      - data/processed
+      - reports/duplicates.json
+      - reports/class_distribution.csv
+      - reports/data_summary.json
+
+  train_baseline:
+    cmd: python -m src.models.train --name baseline
+    deps:
+      - src/models/train.py
+      - data/processed
+    params:
+      - baseline
+    outs:
+      - models/baseline
+    metrics:
+      - metrics/baseline.json:
+          cache: false
+
+  train_bigger:
+    cmd: python -m src.models.train --name bigger
+    deps:
+      - src/models/train.py
+      - data/processed
+    params:
+      - bigger
+    outs:
+      - models/bigger
+    metrics:
+      - metrics/bigger.json:
+          cache: false
+
+  train_tuned_aug:
+    cmd: python -m src.models.train --name tuned_aug
+    deps:
+      - src/models/train.py
+      - data/processed
+    params:
+      - tuned_aug
+    outs:
+      - models/tuned_aug
+    metrics:
+      - metrics/tuned_aug.json:
+          cache: false
+
+  train_rare_boost:
+    cmd: python -m src.models.train --name rare_boost
+    deps:
+      - src/models/train.py
+      - data/processed
+    params:
+      - rare_boost
+    outs:
+      - models/rare_boost
+    metrics:
+      - metrics/rare_boost.json:
+          cache: false
+
+  evaluate_export:
+    cmd: python -m src.models.evaluate --name ${export.best_run}
+    deps:
+      - src/models/evaluate.py
+      - src/utils/visualize.py
+      - backend/app/inference.py
+      - VERSION
+      - models/${export.best_run}
+      - data/processed
+    params:
+      - export
+    outs:
+      - models/production
+      - reports/comparison.csv
+      - reports/test_per_class.csv
+      - reports/benchmark.csv
+    metrics:
+      - metrics/test.json:
+          cache: false
+    plots:
+      - reports/figures

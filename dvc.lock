@@ -1,0 +1,52 @@
+schema: '2.0'
+stages:
+  download:
+    cmd: python -m src.data.dataset download
+    deps:
+    - path: src/data/dataset.py
+      hash: md5
+      md5: 950c022d49d62f6f5e85b6964294db7a
+      size: 18636
+    outs:
+    - path: data/raw
+      hash: md5
+      md5: 278b3e39bff778023a8a88a80d527e7c.dir
+      size: 1295500901
+      nfiles: 2005
+  prepare:
+    cmd: python -m src.data.dataset prepare
+    deps:
+    - path: data/raw
+      hash: md5
+      md5: 278b3e39bff778023a8a88a80d527e7c.dir
+      size: 1295500901
+      nfiles: 2005
+    - path: src/data/dataset.py
+      hash: md5
+      md5: 950c022d49d62f6f5e85b6964294db7a
+      size: 18636
+    params:
+      params.yaml:
+        data:
+          seed: 42
+          test_size: 150
+          max_side: 640
+          phash_threshold: 4
+    outs:
+    - path: data/processed
+      hash: md5
+      md5: b6e166a1ce7e55d1e50f3b546d9fc5cc.dir
+      size: 124221108
+      nfiles: 2003
+    - path: reports/class_distribution.csv
+      hash: md5
+      md5: 1a8c4dd0fcd44c342ab24dd38ff67757
+      size: 905
+    - path: reports/data_summary.json
+      hash: md5
+      md5: af67653bac3027ab6e00b5ab0d006a69
+      size: 216
+    - path: reports/duplicates.json
+      hash: md5
+      md5: ad45f58eb36baedf699f0f1b7e0ba9f9
+      size: 69

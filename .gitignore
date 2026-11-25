@@ -1,0 +1,27 @@
+# DVC-managed data, models, and experiment artifacts
+/data/raw/
+/data/processed/
+/models/
+/mlruns/
+/mlartifacts/
+/mlflow.db
+/runs/
+/reports/figures/*
+!/reports/figures/.gitkeep
+*.pt
+*.onnx
+*.cache
+
+# Local environments and generated files
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+node_modules/
+/frontend/dist/
+/training-backups/
+/models-training-artifacts.zip
+.env
+.pytest_cache/
+.coverage
+htmlcov/

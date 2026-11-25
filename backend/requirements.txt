@@ -1,0 +1,9 @@
+fastapi
+uvicorn[standard]
+python-multipart
+pydantic
+numpy
+opencv-python-headless
+onnxruntime
+pyyaml
+prometheus-client
