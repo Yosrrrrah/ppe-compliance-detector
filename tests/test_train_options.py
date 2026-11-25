@@ -47,4 +47,14 @@ def test_cli_accepts_resume_and_forwards_it(monkeypatch: pytest.MonkeyPatch) -> 
 
     train.main()
 
-    train_mock.assert_called_once_with("baseline", {}, resume=True)
+    train_mock.assert_called_once_with("baseline", {}, resume=True, smoke=False)
+
+
+def test_cli_accepts_smoke_option(monkeypatch: pytest.MonkeyPatch) -> None:
+    train_mock = Mock()
+    monkeypatch.setattr(train, "train", train_mock)
+    monkeypatch.setattr(sys, "argv", ["train", "--name", "baseline", "--smoke"])
+
+    train.main()
+
+    train_mock.assert_called_once_with("baseline", {}, resume=False, smoke=True)

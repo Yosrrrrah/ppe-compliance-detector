@@ -2,11 +2,14 @@
 
 import argparse
 import csv
+import contextlib
 import hashlib
 import json
 import math
 import os
+import shutil
 import subprocess
+import sys
 import warnings
 from pathlib import Path
 from typing import Any
@@ -63,6 +66,171 @@ def _training_model_source(model_name: str, run_dir: Path, resume: bool) -> str:
 def _configured_model_name(params: dict[str, Any]) -> str:
     """Return the configured architecture name, not the selected checkpoint filename."""
     return Path(str(params["model"])).stem
+
+
+def _is_smoke_run(params: dict[str, Any], requested: bool = False) -> bool:
+    """Keep explicitly tiny runs out of production model and metric directories."""
+    return requested or int(params.get("epochs", 0)) < 5 or int(params.get("imgsz", 0)) < 320
+
+
+def _training_run_dir(name: str, smoke: bool) -> Path:
+    """Return a run directory segregated from production training artifacts."""
+    models_dir = ROOT / "models"
+    if smoke:
+        models_dir = models_dir / "_smoke"
+    return models_dir / name
+
+
+def _resolve_dataset_root(dataset_config: dict[str, Any], dataset_yaml: Path) -> Path:
+    """Resolve the data root declared by a dataset YAML relative to the repository."""
+    configured_root = Path(str(dataset_config.get("path", ".")))
+    if configured_root.is_absolute():
+        return configured_root
+    root_candidate = ROOT / configured_root
+    if root_candidate.exists():
+        return root_candidate
+    return dataset_yaml.parent / configured_root
+
+
+def _split_image_paths(
+    dataset_config: dict[str, Any],
+    dataset_root: Path,
+    dataset_yaml: Path,
+    split: str,
+) -> list[Path]:
+    """Read image paths for a directory or list-backed dataset split."""
+    split_entry = Path(str(dataset_config[split]))
+    if not split_entry.is_absolute():
+        split_entry = dataset_root / split_entry
+    if split_entry.is_dir():
+        return sorted(
+            path
+            for path in split_entry.iterdir()
+            if path.suffix.lower() in {".bmp", ".jpeg", ".jpg", ".png"}
+        )
+    if split_entry.is_file():
+        paths = []
+        for line in split_entry.read_text(encoding="utf-8").splitlines():
+            if not line.strip():
+                continue
+            image_path = Path(line.strip())
+            if not image_path.is_absolute():
+                image_path = dataset_root / image_path
+            paths.append(image_path)
+        return paths
+    raise FileNotFoundError(f"Dataset {split} split not found: {split_entry} ({dataset_yaml})")
+
+
+def _build_smoke_dataset_yaml(source_yaml: Path, run_dir: Path) -> Path:
+    """Copy a small train/validation subset and write its YAML under the smoke run."""
+    if not source_yaml.is_file():
+        raise FileNotFoundError(f"Smoke-test dataset YAML not found: {source_yaml}")
+    with source_yaml.open(encoding="utf-8") as file:
+        source_config = yaml.safe_load(file)
+    if not isinstance(source_config, dict):
+        raise ValueError(f"Invalid dataset configuration: {source_yaml}")
+
+    source_root = _resolve_dataset_root(source_config, source_yaml)
+    dataset_dir = run_dir / "data"
+    split_limits = {"train": 20, "val": 4}
+    for split, limit in split_limits.items():
+        image_paths = _split_image_paths(source_config, source_root, source_yaml, split)
+        if not image_paths:
+            raise ValueError(f"Smoke-test dataset has no {split} images: {source_yaml}")
+        for image_path in image_paths[:limit]:
+            image_destination = dataset_dir / "images" / split / image_path.name
+            label_destination = dataset_dir / "labels" / split / f"{image_path.stem}.txt"
+            image_destination.parent.mkdir(parents=True, exist_ok=True)
+            label_destination.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(image_path, image_destination)
+            source_label = source_root / "labels" / split / f"{image_path.stem}.txt"
+            if source_label.is_file():
+                shutil.copy2(source_label, label_destination)
+            else:
+                label_destination.write_text("", encoding="utf-8")
+
+    try:
+        relative_data_dir = dataset_dir.relative_to(ROOT).as_posix()
+    except ValueError as error:
+        raise ValueError("Smoke-test output must be located under the repository root") from error
+    smoke_config = {
+        "path": relative_data_dir,
+        "train": "images/train",
+        "val": "images/val",
+        "test": "images/val",
+        "nc": source_config.get("nc", len(source_config.get("names", []))),
+        "names": source_config.get("names"),
+    }
+    dataset_yaml = run_dir / "dataset.yaml"
+    dataset_yaml.parent.mkdir(parents=True, exist_ok=True)
+    with dataset_yaml.open("w", encoding="utf-8") as file:
+        yaml.safe_dump(smoke_config, file, sort_keys=False)
+    return dataset_yaml
+
+
+def _validate_full_training_dataset(dataset_yaml: Path | str) -> Path:
+    """Require production runs to use one of the prepared dataset definitions."""
+    candidate = Path(dataset_yaml)
+    if not candidate.is_absolute():
+        candidate = ROOT / candidate
+    allowed = {
+        (ROOT / "data" / "processed" / "dataset.yaml").resolve(),
+        (ROOT / "data" / "processed" / "dataset_oversampled.yaml").resolve(),
+    }
+    if candidate.resolve() not in allowed:
+        raise ValueError(
+            "Full training requires data/processed/dataset.yaml or "
+            "data/processed/dataset_oversampled.yaml"
+        )
+    if not candidate.is_file():
+        raise FileNotFoundError(f"Prepared dataset YAML is missing: {candidate}")
+    return candidate
+
+
+def _dataset_yaml_argument(dataset_yaml: Path) -> str:
+    """Pass and record a repository-relative dataset YAML path."""
+    try:
+        return dataset_yaml.resolve().relative_to(ROOT.resolve()).as_posix()
+    except ValueError as error:
+        raise ValueError("Dataset YAML must be located under the repository root") from error
+
+
+class _Tee:
+    """Write console output both to the terminal and the run's training log."""
+
+    def __init__(self, console: Any, log_file: Any) -> None:
+        self.console = console
+        self.log_file = log_file
+
+    def write(self, text: str) -> int:
+        self.console.write(text)
+        self.log_file.write(text)
+        self.flush()
+        return len(text)
+
+    def flush(self) -> None:
+        self.console.flush()
+        self.log_file.flush()
+
+    def isatty(self) -> bool:
+        return bool(getattr(self.console, "isatty", lambda: False)())
+
+    @property
+    def encoding(self) -> str:
+        return str(getattr(self.console, "encoding", "utf-8"))
+
+    def fileno(self) -> int:
+        return int(self.console.fileno())
+
+
+@contextlib.contextmanager
+def _tee_training_output(log_path: Path):
+    """Capture standard output and error without hiding either from the terminal."""
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    with log_path.open("w", encoding="utf-8") as log_file:
+        tee = _Tee(sys.stdout, log_file)
+        with contextlib.redirect_stdout(tee), contextlib.redirect_stderr(tee):
+            yield
 
 
 def _warn_if_cpu_training(device: str, epochs: int) -> None:
@@ -133,6 +301,10 @@ def _log_artifacts(run_dir: Path, validation_dir: Path, best_weights: Path) -> N
         if not artifact_path.is_file():
             raise FileNotFoundError(f"Required training artifact is missing: {artifact_path}")
         mlflow.log_artifact(str(artifact_path), artifact_path="training")
+    for filename in ("args.yaml", "train.log"):
+        artifact_path = run_dir / filename
+        if artifact_path.is_file():
+            mlflow.log_artifact(str(artifact_path), artifact_path="training")
 
     plots = []
     for search_dir in (run_dir, validation_dir):
@@ -163,10 +335,11 @@ def _log_artifacts(run_dir: Path, validation_dir: Path, best_weights: Path) -> N
         mlflow.log_artifact(str(plot_path), artifact_path=category)
 
 
-def train(
+def _train(
     name: str,
     cli_overrides: dict[str, Any] | None = None,
     resume: bool = False,
+    smoke: bool = False,
 ) -> dict[str, float]:
     """Train one experiment, validate on val only, and log measured results."""
     if name not in EXPERIMENTS:
@@ -177,6 +350,7 @@ def train(
     section_params = config[name]
     overrides = _read_override(cli_overrides)
     params = {**section_params, **overrides}
+    smoke = _is_smoke_run(params, smoke)
     seed = int(config["data"]["seed"])
     device = "0" if torch.cuda.is_available() else "cpu"
     _warn_if_cpu_training(device, int(params.get("epochs", 0)))
@@ -192,16 +366,22 @@ def train(
             "dataset_oversampled.yaml" if params.get("oversample_rare", False) else "dataset.yaml"
         )
         data_config = ROOT / "data" / "processed" / dataset_name
+    if smoke:
+        run_dir = _training_run_dir(name, smoke=True)
+        data_config = _build_smoke_dataset_yaml(Path(data_config), run_dir)
+    else:
+        data_config = _validate_full_training_dataset(data_config)
+    dataset_yaml_argument = _dataset_yaml_argument(Path(data_config))
 
     tracking_uri = os.environ.get("MLFLOW_TRACKING_URI", "http://localhost:5000")
     os.environ["MLFLOW_TRACKING_URI"] = tracking_uri
     if tracking_uri.startswith("file://"):
         os.environ.setdefault("MLFLOW_ALLOW_FILE_STORE", "true")
     mlflow.set_tracking_uri(tracking_uri)
-    mlflow.set_experiment("ppe-detection")
+    mlflow.set_experiment("ppe-detection-smoke" if smoke else "ppe-detection")
     settings.update({"mlflow": False})
 
-    run_dir = ROOT / "models" / name
+    run_dir = _training_run_dir(name, smoke=smoke)
     model_source = _training_model_source(str(params["model"]), run_dir, resume)
     model = build_model(model_source)
     best_weights = run_dir / "weights" / "best.pt"
@@ -214,12 +394,13 @@ def train(
                     "seed": seed,
                     "deterministic": True,
                     "device": device,
-                    "data": str(data_config),
+                    "data": dataset_yaml_argument,
                     "resume": resume,
                 }.items()
                 if value is not None
             }
         )
+        mlflow.set_tag("dataset_yaml_path", dataset_yaml_argument)
         mlflow.log_artifact(str(ROOT / "params.yaml"), artifact_path="config")
 
         commit_hash = _git_commit()
@@ -257,16 +438,16 @@ def train(
         if resume:
             model.train(
                 resume=True,
-                data=str(data_config),
+                data=dataset_yaml_argument,
                 device=device,
                 save_dir=str(run_dir),
                 plots=True,
             )
         else:
             model.train(
-                data=str(data_config),
-                project=str(ROOT / "models"),
-                name=name,
+                data=dataset_yaml_argument,
+                project=str(run_dir.parent),
+                name=run_dir.name,
                 exist_ok=True,
                 seed=seed,
                 deterministic=True,
@@ -290,18 +471,18 @@ def train(
         mlflow.log_dict(description, "model_description.json")
 
         validation = trained_model.val(
-            data=str(ROOT / "data" / "processed" / "dataset.yaml"),
+            data=dataset_yaml_argument,
             split="val",
             imgsz=int(training_params.get("imgsz", 640)),
             device=device,
             plots=True,
-            project=str(ROOT / "models"),
-            name=f"{name}_val",
+            project=str(run_dir if smoke else ROOT / "models"),
+            name="validation" if smoke else f"{name}_val",
             exist_ok=True,
         )
         metrics = _validation_metrics(validation, trained_model)
         mlflow.log_metrics(metrics)
-        validation_dir = ROOT / "models" / f"{name}_val"
+        validation_dir = run_dir / "validation" if smoke else ROOT / "models" / f"{name}_val"
         _log_epoch_metrics(run_dir / "results.csv")
         _log_artifacts(
             run_dir,
@@ -310,10 +491,37 @@ def train(
         )
 
     metrics_dir = ROOT / "metrics"
+    if smoke:
+        metrics_dir = metrics_dir / "_smoke"
     metrics_dir.mkdir(parents=True, exist_ok=True)
     with (metrics_dir / f"{name}.json").open("w", encoding="utf-8") as file:
         json.dump(metrics, file, indent=2)
     return metrics
+
+
+def train(
+    name: str,
+    cli_overrides: dict[str, Any] | None = None,
+    resume: bool = False,
+    smoke: bool = False,
+) -> dict[str, float]:
+    """Select an isolated output directory and tee the full run console log."""
+    if name not in EXPERIMENTS:
+        raise ValueError(f"Unknown experiment {name!r}; choose from {', '.join(EXPERIMENTS)}")
+    with (ROOT / "params.yaml").open(encoding="utf-8") as file:
+        config: dict[str, Any] = yaml.safe_load(file)
+    params = {**config[name], **_read_override(cli_overrides)}
+    smoke = _is_smoke_run(params, smoke)
+    if not smoke:
+        dataset_name = (
+            "dataset_oversampled.yaml" if params.get("oversample_rare", False) else "dataset.yaml"
+        )
+        _validate_full_training_dataset(
+            params.get("data", ROOT / "data" / "processed" / dataset_name)
+        )
+    run_dir = _training_run_dir(name, smoke=smoke)
+    with _tee_training_output(run_dir / "train.log"):
+        return _train(name, cli_overrides, resume=resume, smoke=smoke)
 
 
 def _parse_cli_overrides(values: list[str]) -> dict[str, Any]:
@@ -328,13 +536,18 @@ def _parse_cli_overrides(values: list[str]) -> dict[str, Any]:
 
 
 def main() -> None:
-    """Parse experiment, resume option, and optional local parameter overrides."""
+    """Parse experiment, smoke/resume options, and local parameter overrides."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--name", required=True, choices=EXPERIMENTS)
     parser.add_argument(
         "--resume",
         action="store_true",
         help="continue the named run from models/<name>/weights/last.pt",
+    )
+    parser.add_argument(
+        "--smoke",
+        action="store_true",
+        help="force a tiny run into models/_smoke with its own dataset subset",
     )
     parser.add_argument(
         "--override",
@@ -344,7 +557,12 @@ def main() -> None:
         help="override a parameter for a local run (repeatable)",
     )
     args = parser.parse_args()
-    train(args.name, _parse_cli_overrides(args.override), resume=args.resume)
+    train(
+        args.name,
+        _parse_cli_overrides(args.override),
+        resume=args.resume,
+        smoke=args.smoke,
+    )
 
 
 if __name__ == "__main__":

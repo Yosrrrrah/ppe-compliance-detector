@@ -96,6 +96,14 @@ def _check_training_epochs(
     return trained_epochs, configured_epochs
 
 
+def _reject_smoke_run(name: str, models_dir: Path) -> None:
+    """Prevent any run stored in the dedicated smoke directory from evaluation."""
+    run_path = (models_dir / name).resolve()
+    smoke_root = (models_dir / "_smoke").resolve()
+    if run_path == smoke_root or smoke_root in run_path.parents:
+        raise RuntimeError("Evaluation refuses runs under models/_smoke")
+
+
 def _check_test_map50_95(metrics: dict[str, float], force: bool = False) -> float:
     """Reject test mAP50-95 below the production floor unless forced."""
     if "mAP50_95" not in metrics:
@@ -785,7 +793,9 @@ def evaluate_and_export(
 ) -> dict[str, Any]:
     """Evaluate one run, compare available runs, export and register production ONNX."""
     config = _read_config()
-    trained_epochs, _ = _check_training_epochs(name, config, ROOT / "models", force=force)
+    models_dir = ROOT / "models"
+    _reject_smoke_run(name, models_dir)
+    trained_epochs, _ = _check_training_epochs(name, config, models_dir, force=force)
     imgsz = int(config["export"]["imgsz"])
     dataset_path = ROOT / "data" / "processed" / "dataset.yaml"
     if not dataset_path.is_file():

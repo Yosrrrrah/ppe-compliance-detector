@@ -116,7 +116,12 @@ def test_yolo_training_writes_validation_metrics(
     )
 
     metrics = train_module.train("baseline")
-    metrics_path = tmp_path / "metrics" / "baseline.json"
+    metrics_path = tmp_path / "metrics" / "_smoke" / "baseline.json"
+    smoke_run_dir = tmp_path / "models" / "_smoke" / "baseline"
     assert metrics_path.is_file()
+    assert (smoke_run_dir / "dataset.yaml").is_file()
+    assert (smoke_run_dir / "train.log").is_file()
+    assert not (tmp_path / "models" / "baseline").exists()
+    assert ".tmp_smoke" not in (smoke_run_dir / "dataset.yaml").read_text(encoding="utf-8")
     assert {"mAP50", "mAP50_95", "precision", "recall"} <= metrics.keys()
     assert json.loads(metrics_path.read_text(encoding="utf-8")) == metrics
