@@ -44,8 +44,8 @@ dvc remote modify --local storage password <DAGSHUB_TOKEN>
 dvc remote list
 ```
 
-For a new DVC project that does not already have a `storage` remote, create it
-with:
+For a fresh DVC project without a `storage` remote, create the DagsHub remote
+with the exact repository URL:
 
 ```shell
 dvc remote add -d storage https://dagshub.com/<user>/<repo>.dvc
@@ -53,6 +53,11 @@ dvc remote modify --local storage auth basic
 dvc remote modify --local storage user <DAGSHUB_USER>
 dvc remote modify --local storage password <DAGSHUB_TOKEN>
 ```
+
+For this repository, `storage` already exists as a local default. Replace its
+URL with `https://dagshub.com/<user>/<repo>.dvc` (or remove the old remote and
+run the `dvc remote add -d` command above), then configure the same local-only
+`auth`, `user`, and `password` settings.
 
 Do not commit credentials. The `--local` settings are saved in
 `.dvc/config.local`, not the shared `.dvc/config`. After DVC-managed outputs
@@ -91,7 +96,11 @@ python -m src.data.dataset prepare --raw data/raw --out data/processed
 ```
 
 Preparation follows the configured official train/validation split and
-reserves the configured test set. Do not tune against the test split.
+reserves the configured test set before augmentation. The requested finalizer
+compares the four completed runs on this test split to select one; this makes
+that split part of model selection, so report its scores as selection results,
+not as an independent unbiased estimate. Use a new holdout set for future
+unbiased performance claims.
 
 ## 5. Mount backup storage and train one experiment per cell
 
@@ -125,7 +134,24 @@ the post-run copy can still lose that in-progress run's latest checkpoint.
 The final notebook cell zips `models/` and downloads the archive in Colab. On
 Kaggle it displays a download link to the archive.
 
-## 6. Keep artifacts and tracking data out of Git
+## 6. Finalize complete runs
+
+After all four full runs have been backed up and restored, run:
+
+```shell
+make final
+```
+
+The finalizer first checks every run's `results.csv` against its configured
+epoch count. If any run is missing or incomplete, it exits before evaluating,
+exporting, changing `export.best_run`, or registering a model. After passing
+preflight it evaluates all runs on TEST, selects the highest measured
+mAP50-95, exports and benchmarks ONNX variants, registers `ppe-detector` with
+the `staging` alias, checks parity, and writes paste-ready tables to
+`docs/RESULTS.md`. It advances the `production` alias only when the newly
+measured test mAP50-95 is greater than the previous production version.
+
+## 7. Keep artifacts and tracking data out of Git
 
 Use the DVC remote for datasets and model outputs, and DagsHub/MLflow for
 tracking and artifacts. Never commit dataset files, `.pt` weights, `.onnx`

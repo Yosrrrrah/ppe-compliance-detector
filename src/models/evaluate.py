@@ -282,12 +282,26 @@ def _evaluate_pt_model(
         exist_ok=True,
     )
     metrics, per_class = _validation_metrics(results)
+    observed_classes = {
+        target["class_id"]
+        for image_path in _test_paths()
+        for target in _read_ground_truth(image_path)
+    }
+    per_class = {
+        class_id: average_precision
+        for class_id, average_precision in per_class.items()
+        if class_id in observed_classes
+    }
     return metrics, per_class, results, model
 
 
-def _write_comparison(rows: list[dict[str, Any]], figures_dir: Path) -> None:
+def _write_comparison(
+    rows: list[dict[str, Any]],
+    figures_dir: Path,
+    reports_dir: Path | None = None,
+) -> None:
     """Persist all run metrics and plot mAP comparison with a per-class heatmap."""
-    reports_dir = ROOT / "reports"
+    reports_dir = reports_dir or ROOT / "reports"
     reports_dir.mkdir(parents=True, exist_ok=True)
     columns = ["run", "precision", "recall", "mAP50", "mAP50_95"] + [
         f"AP_{name}" for name in CLASS_NAMES
@@ -306,9 +320,25 @@ def _write_comparison(rows: list[dict[str, Any]], figures_dir: Path) -> None:
     bar_axis.set_ylabel("mAP50-95")
     bar_axis.set_title("Test-set model comparison")
     matrix = np.array(
-        [[float(row[f"AP_{class_name}"]) for class_name in CLASS_NAMES] for row in rows]
+        [
+            [
+                (
+                    float(row[f"AP_{class_name}"])
+                    if row.get(f"AP_{class_name}") not in (None, "")
+                    else np.nan
+                )
+                for class_name in CLASS_NAMES
+            ]
+            for row in rows
+        ]
     )
-    heatmap = heat_axis.imshow(matrix, aspect="auto", cmap="viridis", vmin=0.0, vmax=1.0)
+    heatmap = heat_axis.imshow(
+        np.ma.masked_invalid(matrix),
+        aspect="auto",
+        cmap="viridis",
+        vmin=0.0,
+        vmax=1.0,
+    )
     heat_axis.set_yticks(range(len(run_names)), run_names)
     heat_axis.set_xticks(range(len(CLASS_NAMES)), CLASS_NAMES, rotation=35, ha="right")
     heat_axis.set_title("Per-class AP")
@@ -790,6 +820,9 @@ def evaluate_and_export(
     name: str,
     promote: bool = False,
     force: bool = False,
+    precomputed_evaluations: (
+        dict[str, tuple[dict[str, float], dict[int, float], Any, YOLO]] | None
+    ) = None,
 ) -> dict[str, Any]:
     """Evaluate one run, compare available runs, export and register production ONNX."""
     config = _read_config()
@@ -816,13 +849,19 @@ def evaluate_and_export(
         weights = ROOT / "models" / run_name / "weights" / "best.pt"
         if not weights.is_file():
             continue
-        overall, per_class, results, model = _evaluate_pt_model(
-            run_name, weights, dataset_path, imgsz, figures_dir
+        cached_evaluation = (
+            precomputed_evaluations.get(run_name) if precomputed_evaluations else None
         )
+        if cached_evaluation:
+            overall, per_class, results, model = cached_evaluation
+        else:
+            overall, per_class, results, model = _evaluate_pt_model(
+                run_name, weights, dataset_path, imgsz, figures_dir
+            )
         row = {"run": run_name, **overall}
         row.update(
             {
-                f"AP_{CLASS_NAMES[class_id]}": per_class.get(class_id, 0.0)
+                f"AP_{CLASS_NAMES[class_id]}": per_class.get(class_id, "")
                 for class_id in range(len(CLASS_NAMES))
             }
         )

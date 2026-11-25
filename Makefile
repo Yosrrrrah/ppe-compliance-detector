@@ -1,4 +1,4 @@
-.PHONY: setup data train eval test lint format up down
+.PHONY: setup data train eval final test lint format up down
 
 setup:
 	py -3.11 -m venv .venv
@@ -12,6 +12,9 @@ train:
 
 eval:
 	dvc repro evaluate_export
+
+final:
+	python -m scripts.finalize_after_training
 
 test:
 	pytest
