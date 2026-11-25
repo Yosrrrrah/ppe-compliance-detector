@@ -50,3 +50,33 @@ stages:
       hash: md5
       md5: ad45f58eb36baedf699f0f1b7e0ba9f9
       size: 69
+  train_baseline:
+    cmd: python -m src.models.train --name baseline
+    deps:
+    - path: data/processed
+      hash: md5
+      md5: b6e166a1ce7e55d1e50f3b546d9fc5cc.dir
+      size: 124221108
+      nfiles: 2003
+    - path: src/models/train.py
+      hash: md5
+      md5: dea198ef5ecda35b1cf007a2282a8bc2
+      size: 22250
+    params:
+      params.yaml:
+        baseline:
+          model: yolov8n.pt
+          epochs: 100
+          imgsz: 640
+          batch: 16
+          patience: 30
+    outs:
+    - path: metrics/baseline.json
+      hash: md5
+      md5: 851fa3df6cce2d42403943cf364edf57
+      size: 563
+    - path: models/baseline
+      hash: md5
+      md5: ae31a0326b5a439f7e77840f418a22c8.dir
+      size: 23855320
+      nfiles: 25
