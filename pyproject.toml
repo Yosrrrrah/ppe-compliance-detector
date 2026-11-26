@@ -5,4 +5,5 @@ target-version = ["py311"]
 [tool.pytest.ini_options]
 testpaths = ["tests", "backend/tests"]
 addopts = "-m 'not slow'"
+pythonpath = ["."]
 markers = ["slow: requires YOLO weights and performs a real training run"]
