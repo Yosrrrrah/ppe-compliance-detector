@@ -3,21 +3,18 @@ data:
   test_size: 150
   max_side: 640
   phash_threshold: 4
-
 baseline:
   model: yolov8n.pt
   epochs: 100
   imgsz: 640
   batch: 16
   patience: 30
-
 bigger:
   model: yolo11s.pt
   epochs: 100
   imgsz: 640
   batch: 16
   patience: 30
-
 tuned_aug:
   model: yolo11s.pt
   epochs: 100
@@ -28,7 +25,6 @@ tuned_aug:
   mixup: 0.1
   copy_paste: 0.1
   close_mosaic: 10
-
 rare_boost:
   model: yolo11s.pt
   epochs: 100
@@ -42,9 +38,22 @@ rare_boost:
   cls: 1.5
   oversample_rare: true
   oversample_factor: 3
-
 export:
   imgsz: 640
   opset: 17
   calib_images: 100
+  int8_experiment_calib_images: 300
+  int8_diagnostic_images: 10
+  int8_score_thresholds:
+  - 0.25
+  - 0.001
+  latency_repetitions: 3
+  map_confidence: 0.001
+  map_nms_iou: 0.6
+  max_map_drop: 0.015
+  faster_variant_margin: 0.05
+  runs:
+  - baseline
+  - bigger
+  - tuned_aug
   best_run: tuned_aug

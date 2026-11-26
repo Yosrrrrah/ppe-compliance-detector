@@ -5,9 +5,14 @@ from pathlib import Path
 
 import cv2
 import numpy as np
+import pytest
 import yaml
 
-from src.data.dataset import prepare_dataset
+pytest.importorskip("imagehash")
+pytest.importorskip("matplotlib")
+pytest.importorskip("PIL")
+
+from src.data.dataset import prepare_dataset  # noqa: E402
 
 
 def _write_image(path: Path, seed: int) -> np.ndarray:

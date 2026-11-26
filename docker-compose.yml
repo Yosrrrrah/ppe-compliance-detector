@@ -2,6 +2,8 @@ name: ${COMPOSE_PROJECT_NAME:-ppe-compliance-detector}
 
 services:
   backend:
+    image: ppe-compliance-detector-backend:latest
+    pull_policy: never
     build:
       context: ./backend
       dockerfile: Dockerfile
@@ -26,6 +28,8 @@ services:
     restart: unless-stopped
 
   frontend:
+    image: ppe-compliance-detector-frontend:latest
+    pull_policy: never
     build:
       context: ./frontend
       dockerfile: Dockerfile
@@ -37,7 +41,7 @@ services:
     restart: unless-stopped
 
   mlflow:
-    image: ${MLFLOW_IMAGE:-ghcr.io/mlflow/mlflow:v2.16.2}
+    image: ${MLFLOW_IMAGE:-ghcr.io/mlflow/mlflow:v3.18.0}
     command:
       - mlflow
       - server
@@ -50,10 +54,8 @@ services:
       - --default-artifact-root
       - /mlflow/artifacts
     volumes:
-      - mlflow-data:/mlflow
+      - ./mlflow.db:/mlflow/mlflow.db
+      - ./mlartifacts:/mlflow/artifacts
     ports:
       - "${MLFLOW_PORT:-5000}:5000"
     restart: unless-stopped
-
-volumes:
-  mlflow-data:

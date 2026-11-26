@@ -4,7 +4,11 @@ from unittest.mock import Mock
 import pytest
 import yaml
 
-from src.models import evaluate, train
+pytest.importorskip("mlflow")
+pytest.importorskip("torch")
+pytest.importorskip("ultralytics")
+
+from src.models import evaluate, train  # noqa: E402
 
 
 def _write_dataset(root: Path) -> Path:

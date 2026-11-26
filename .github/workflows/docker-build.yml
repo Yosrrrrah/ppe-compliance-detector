@@ -1,9 +1,17 @@
-name: Docker build
+name: Docker build and smoke
 
 on:
   push:
     branches: [main]
   pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
@@ -11,8 +19,48 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-buildx-action@v3
-      - uses: docker/build-push-action@v6
+      - name: Build backend image
+        uses: docker/build-push-action@v6
         with:
-          context: .
-          file: backend/Dockerfile
+          context: ./backend
+          file: ./backend/Dockerfile
+          tags: ppe-compliance-detector-backend:latest
           push: false
+          load: true
+          cache-from: type=gha,scope=ppe-backend
+          cache-to: type=gha,mode=max,scope=ppe-backend
+      - name: Build frontend image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./frontend
+          file: ./frontend/Dockerfile
+          tags: ppe-compliance-detector-frontend:latest
+          push: false
+          load: true
+          cache-from: type=gha,scope=ppe-frontend
+          cache-to: type=gha,mode=max,scope=ppe-frontend
+      - name: Start stack without a model
+        run: |
+          mkdir -p models/production
+          docker compose up -d backend frontend
+      - name: Check backend and frontend health
+        run: |
+          set -euo pipefail
+          check_health() {
+            local url="$1"
+            local output="$2"
+            curl --fail --silent --show-error --retry 30 --retry-connrefused \
+              --retry-delay 2 --retry-max-time 60 --max-time 2 \
+              "$url" --output "$output"
+            python -c \
+              "import json,sys; status=json.load(open(sys.argv[1], encoding='utf-8'))['status']; assert status in {'degraded','ok'}, status" \
+              "$output"
+          }
+          check_health http://localhost:8000/health backend-health.json
+          check_health "http://localhost:${FRONTEND_PORT:-3000}/api/health" frontend-health.json
+      - name: Print Compose logs on failure
+        if: failure()
+        run: docker compose logs backend frontend
+      - name: Stop stack
+        if: always()
+        run: docker compose down

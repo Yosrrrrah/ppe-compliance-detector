@@ -1,5 +1,5 @@
 ultralytics
-mlflow
+mlflow==3.18.0
 dvc
 onnx
 onnxruntime

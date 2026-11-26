@@ -141,15 +141,31 @@ def _map50_95(
     return float(np.mean([score for scores in class_aps.values() for score in scores]))
 
 
-def run_parity_check() -> dict[str, float]:
-    """Compare production FP32 inference on 30 images and mAP on the full test split."""
+def validate_fp32_benchmark_parity(
+    benchmark_map: float,
+    parity_map: float,
+    tolerance: float = 0.01,
+) -> float:
+    """Require independent FP32 test mAP evaluations to agree within one point."""
+    difference = abs(benchmark_map - parity_map)
+    if difference - tolerance > 1e-12:
+        raise RuntimeError(
+            f"FP32 benchmark mAP50-95 {benchmark_map:.6f} differs from parity "
+            f"ONNX mAP50-95 {parity_map:.6f} by {difference:.6f}, "
+            f"exceeding {tolerance:.4f}"
+        )
+    return difference
+
+
+def run_parity_check(production_dir: Path | None = None) -> dict[str, float]:
+    """Compare staged FP32 inference on 30 images and mAP on the validation split."""
     from src.models import evaluate
 
-    production_dir = ROOT / "models" / "production"
+    production_dir = production_dir or ROOT / "models" / "production"
     onnx_path = production_dir / "model_fp32.onnx"
     metadata_path = production_dir / "metadata.json"
     if not onnx_path.is_file() or not metadata_path.is_file():
-        raise FileNotFoundError("Run production export first; FP32 ONNX or metadata is missing")
+        raise FileNotFoundError("Run staged export first; FP32 ONNX or metadata is missing")
 
     metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
     run_name = str(metadata["run_name"])
@@ -157,11 +173,15 @@ def run_parity_check() -> dict[str, float]:
     if not best_weights.is_file():
         raise FileNotFoundError(f"Training checkpoint not found: {best_weights}")
 
-    test_images = evaluate._test_paths()
-    if len(test_images) < 30:
-        raise ValueError(f"Parity check requires 30 test images; found {len(test_images)}")
+    validation_images = evaluate._validation_paths()
+    if len(validation_images) < 30:
+        raise ValueError(
+            f"Parity check requires 30 validation images; found {len(validation_images)}"
+        )
     config = evaluate._read_config()
     image_size = int(config["export"]["imgsz"])
+    map_confidence = float(config["export"]["map_confidence"])
+    map_nms_iou = float(config["export"]["map_nms_iou"])
 
     from ultralytics import YOLO
 
@@ -174,7 +194,7 @@ def run_parity_check() -> dict[str, float]:
     total_matches = 0
     matched_ious = []
 
-    for image_path in test_images[:30]:
+    for image_path in validation_images[:30]:
         image_bgr = cv2.imread(str(image_path))
         if image_bgr is None:
             raise ValueError(f"Could not read test image: {image_path}")
@@ -228,16 +248,16 @@ def run_parity_check() -> dict[str, float]:
     match_rate = _match_rate(total_matches, total_yolo, total_backend)
     mean_iou = float(np.mean(matched_ious)) if matched_ious else 0.0
     full_ground_truth = {
-        image_path: evaluate._read_ground_truth(image_path) for image_path in test_images
+        image_path: evaluate._read_ground_truth(image_path) for image_path in validation_images
     }
     pytorch_predictions = {}
     onnx_predictions = {}
-    for image_path in test_images:
+    for image_path in validation_images:
         pytorch_result = yolo_model.predict(
             source=str(image_path),
             imgsz=image_size,
-            conf=0.001,
-            iou=0.7,
+            conf=map_confidence,
+            iou=map_nms_iou,
             verbose=False,
         )[0]
         pytorch_predictions[image_path] = _ultralytics_detections(pytorch_result)
@@ -246,7 +266,11 @@ def run_parity_check() -> dict[str, float]:
         if image_bgr is None:
             raise ValueError(f"Could not read test image: {image_path}")
         image_rgb = cv2.cvtColor(image_bgr, cv2.COLOR_BGR2RGB)
-        backend_result = onnx_detector.predict(image_rgb, conf=0.001, iou=0.7)
+        backend_result = onnx_detector.predict(
+            image_rgb,
+            conf=map_confidence,
+            iou=map_nms_iou,
+        )
         onnx_predictions[image_path] = [
             {
                 "class_id": detection.class_id,
@@ -261,8 +285,8 @@ def run_parity_check() -> dict[str, float]:
             for detection in backend_result.detections
         ]
 
-    pytorch_map = _map50_95(pytorch_predictions, full_ground_truth, test_images)
-    onnx_map = _map50_95(onnx_predictions, full_ground_truth, test_images)
+    pytorch_map = _map50_95(pytorch_predictions, full_ground_truth, validation_images)
+    onnx_map = _map50_95(onnx_predictions, full_ground_truth, validation_images)
     map_difference = abs(pytorch_map - onnx_map)
     parity_rows.append(
         {
@@ -277,7 +301,7 @@ def run_parity_check() -> dict[str, float]:
             "map_difference": map_difference,
         }
     )
-    report_path = ROOT / "reports" / "eval" / "parity.csv"
+    report_path = production_dir / "parity.csv"
     report_path.parent.mkdir(parents=True, exist_ok=True)
     with report_path.open("w", newline="", encoding="utf-8") as file:
         writer = csv.DictWriter(file, fieldnames=list(parity_rows[0]))
@@ -292,7 +316,7 @@ def run_parity_check() -> dict[str, float]:
                 "pytorch_mAP50_95": pytorch_map,
                 "onnx_mAP50_95": onnx_map,
                 "mAP_difference": map_difference,
-                "report": report_path.relative_to(ROOT).as_posix(),
+                "report": report_path.as_posix(),
             },
             indent=2,
         )

@@ -4,12 +4,16 @@ from unittest.mock import Mock
 
 import pytest
 
-from src.models import evaluate
+pytest.importorskip("mlflow")
+pytest.importorskip("onnxconverter_common")
+pytest.importorskip("ultralytics")
+
+from src.models import evaluate  # noqa: E402
 
 
 def _write_params(root: Path, epochs: int = 100) -> None:
     (root / "params.yaml").write_text(
-        f"baseline:\n  epochs: {epochs}\nexport:\n  imgsz: 640\n",
+        f"baseline:\n  epochs: {epochs}\n" "export:\n  imgsz: 640\n  runs:\n    - baseline\n",
         encoding="utf-8",
     )
 
@@ -120,24 +124,56 @@ def test_metadata_uses_configured_architecture_and_training_provenance(
     assert '"architecture": "yolo11s"' in saved_metadata
 
 
-def test_smoke_abort_does_not_create_production_or_start_mlflow(
+def test_smoke_abort_does_not_create_production_or_stage(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _write_params(tmp_path)
     _write_results(tmp_path, 1)
     monkeypatch.setattr(evaluate, "ROOT", tmp_path)
-    start_run = Mock()
-    monkeypatch.setattr(evaluate.mlflow, "start_run", start_run)
 
     with pytest.raises(RuntimeError, match=r"This looks like a smoke-test run"):
         evaluate.evaluate_and_export("baseline")
 
     assert not (tmp_path / "models" / "production").exists()
-    start_run.assert_not_called()
+    assert not (tmp_path / "models" / "production_staging").exists()
 
 
-def test_low_test_map_abort_does_not_write_production_or_start_mlflow(
+def test_unlisted_run_is_not_evaluated(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _write_params(tmp_path)
+    monkeypatch.setattr(evaluate, "ROOT", tmp_path)
+
+    with pytest.raises(ValueError, match="not listed in params.yaml export.runs"):
+        evaluate.evaluate_and_export("rare_boost")
+
+
+def test_evaluator_rejects_a_run_that_lost_on_validation(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    (tmp_path / "params.yaml").write_text(
+        "baseline:\n  epochs: 100\n"
+        "bigger:\n  epochs: 100\n"
+        "export:\n  imgsz: 640\n  runs: [baseline, bigger]\n",
+        encoding="utf-8",
+    )
+    _write_results(tmp_path, 100)
+    bigger_results = tmp_path / "models" / "bigger" / "results.csv"
+    bigger_results.parent.mkdir(parents=True, exist_ok=True)
+    bigger_results.write_text(
+        "epoch,metrics/mAP50-95(B)\n1,0.6\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(evaluate, "ROOT", tmp_path)
+
+    with pytest.raises(ValueError, match="validation-selected run 'bigger'"):
+        evaluate.evaluate_and_export("baseline")
+
+
+def test_low_validation_map_abort_does_not_write_production_or_export(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -150,11 +186,11 @@ def test_low_test_map_abort_does_not_write_production_or_start_mlflow(
     weights.parent.mkdir(parents=True, exist_ok=True)
     weights.write_bytes(b"test checkpoint placeholder")
     monkeypatch.setattr(evaluate, "ROOT", tmp_path)
-    monkeypatch.setattr(evaluate, "_test_paths", lambda: [tmp_path / "test.jpg"])
+    monkeypatch.setattr(evaluate, "_validation_paths", lambda: [tmp_path / "val.jpg"])
     monkeypatch.setattr(
         evaluate,
         "_evaluate_pt_model",
-        lambda *args: (
+        lambda *args, **kwargs: (
             {"precision": 0.1, "recall": 0.1, "mAP50": 0.1, "mAP50_95": 0.049},
             {},
             object(),
@@ -163,15 +199,16 @@ def test_low_test_map_abort_does_not_write_production_or_start_mlflow(
     )
     write_reports = Mock()
     export_variants = Mock()
-    start_run = Mock()
-    monkeypatch.setattr(evaluate, "_write_test_reports", write_reports)
+    monkeypatch.setattr(evaluate, "_write_split_reports", write_reports)
     monkeypatch.setattr(evaluate, "_export_variants", export_variants)
-    monkeypatch.setattr(evaluate.mlflow, "start_run", start_run)
+    production = tmp_path / "models" / "production"
+    production.mkdir(parents=True)
+    existing_model = production / "model.onnx"
+    existing_model.write_bytes(b"existing production model")
 
-    with pytest.raises(RuntimeError, match=r"below the minimum 0\.05"):
+    with pytest.raises(RuntimeError, match=r"Validation mAP50-95 .* below the minimum 0\.05"):
         evaluate.evaluate_and_export("baseline")
 
-    assert not (tmp_path / "models" / "production").exists()
+    assert existing_model.read_bytes() == b"existing production model"
     write_reports.assert_not_called()
     export_variants.assert_not_called()
-    start_run.assert_not_called()

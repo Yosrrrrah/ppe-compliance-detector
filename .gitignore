@@ -2,10 +2,15 @@
 /data/raw/
 /data/processed/
 /models/
+/metrics/_smoke/
 /mlruns/
 /mlartifacts/
 /mlflow.db
+/finalization.db
 /runs/
+/reports/eval/
+/reports/diagnosis/*.jpg
+/frontend/public/examples/example-*.jpg
 /reports/figures/*
 !/reports/figures/.gitkeep
 *.pt

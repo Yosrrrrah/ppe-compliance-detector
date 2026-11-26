@@ -4,7 +4,11 @@ from unittest.mock import Mock
 
 import pytest
 
-from src.models import train
+pytest.importorskip("mlflow")
+pytest.importorskip("torch")
+pytest.importorskip("ultralytics")
+
+from src.models import train  # noqa: E402
 
 
 def test_training_model_source_uses_last_checkpoint_for_resume(tmp_path: Path) -> None:

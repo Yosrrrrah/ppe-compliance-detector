@@ -1,6 +1,6 @@
 # Example images
 
-Copy six representative images from `data/processed/images/test` into this folder and
-name them `example-1.jpg` through `example-6.jpg`. Dataset files are DVC-managed and
-should not be committed to Git. The gallery gracefully marks examples unavailable
-until those files are present.
+The gallery looks for six example images in this directory. Dataset images are
+intentionally excluded from Git, so the gallery shows placeholders in a fresh
+clone until locally licensed examples are added. Attribution for the local
+Construction-PPE examples is recorded in [ATTRIBUTION.md](./ATTRIBUTION.md).

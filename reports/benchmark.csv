@@ -1,0 +1,4 @@
+variant,provider,file_size_mb,mAP50_95,latency_p50_ms,latency_p95_ms,throughput_fps,mAP_drop,decision
+fp32,cpu,36.18762683868408,0.49330174119852443,85.61280003050342,101.16698996862397,11.680496370212222,0.0,"Not selected: eligible, but p50 latency 85.613 ms exceeds 42.178 ms for int8."
+fp16,cpu,18.125651359558105,0.49320614247109423,74.26454999949783,89.42885501892304,13.46537479869954,9.6e-05,"Not selected: eligible, but p50 latency 74.265 ms exceeds 42.178 ms for int8."
+int8,cpu,11.983938217163086,0.49127855601255804,42.17790003167465,49.90222998894751,23.709098823057158,0.002023,Selected: at least 5% faster than the next eligible candidate and within the 0.0150 mAP50-95 drop limit.

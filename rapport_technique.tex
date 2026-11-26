@@ -18,9 +18,78 @@ des images, puis produire un verdict de conformit\'e.
 \section{Données et méthode}
 Le projet utilise le jeu Construction-PPE au format YOLO. Les donn\'ees sont
 versionn\'ees avec DVC et les exp\'eriences sont configur\'ees dans \texttt{params.yaml}.
+La pr\'eparation r\'eserve le split test avant toute augmentation. Le jeu pr\'epar\'e
+contient 650 images d'entra\^{\i}nement (9\,768 bo\^{\i}tes), 200 images de validation
+(2\,961 bo\^{\i}tes) et 150 images de test (2\,134 bo\^{\i}tes). Le split validation
+sert \`a comparer les exp\'eriences; le split test est r\'eserv\'e au rapport final.
 
 \section{Déploiement}
 Le mod\`ele est entra\^{\i}n\'e avec Ultralytics YOLO, export\'e en ONNX et servi par
 FastAPI avec ONNX Runtime.
+
+\section{Expériences et sélection}
+Les expériences comparées pour la sélection sont \texttt{baseline},
+\texttt{bigger} et \texttt{tuned\_aug}. Le meilleur run est choisi exclusivement
+selon la dernière mAP50-95 de validation enregistrée dans \texttt{results.csv}.
+Le split test sert uniquement au rapport des performances et aux garde-fous de
+d\'eploiement, jamais \`a choisir le run. La diff\'erence de validation entre
+bigger et tuned\_aug (0,0016, soit environ 0,002) est dans le bruit; le split
+test contient 150 images. Le run \texttt{tuned\_aug} est donc retenu selon la
+validation (mAP50-95 : 0,5687).
+
+\subsection{Résultats par expérience}
+Les mesures du split test sont rapport\'ees ci-dessous sans intervenir dans la
+s\'election du run.
+
+\begin{center}
+\begin{tabular}{lrr}
+\hline
+Run & Validation mAP50-95 & Test mAP50-95 \\
+\hline
+baseline & 0,5389 & 0,5459 \\
+bigger & 0,5670 & 0,5849 \\
+tuned\_aug & 0,5687 & 0,5811 \\
+\hline
+\end{tabular}
+\end{center}
+
+\subsection{Évaluation par classe}
+Le tableau suivant présente les AP de test du run sélectionné, de la classe la
+plus faible à la plus forte. Les effectifs correspondent aux bo\^{\i}tes et au
+nombre d'images contenant chaque classe dans le split test.
+
+\begin{center}
+\begin{tabular}{lrrr}
+\hline
+Classe & Bo\^{\i}tes & Images & AP test \\
+\hline
+no\_goggle & 50 & 42 & 0,2007 \\
+no\_helmet & 106 & 56 & 0,3361 \\
+no\_gloves & 163 & 60 & 0,4085 \\
+no\_vest & 70 & 53 & 0,5246 \\
+forklift & 50 & 37 & 0,5850 \\
+gloves & 283 & 107 & 0,6561 \\
+goggles & 117 & 82 & 0,6725 \\
+boots & 389 & 113 & 0,6741 \\
+vest & 262 & 121 & 0,7373 \\
+helmet & 229 & 117 & 0,7681 \\
+Person & 343 & 148 & 0,8323 \\
+\hline
+\end{tabular}
+\end{center}
+
+\subsection{Export et quantification}
+L'export compare les variantes ONNX sur les m\^{e}mes images de test avec le
+m\^{e}me évaluateur, un seuil de confiance de 0,001 et un IoU NMS de 0,6. La
+latence inclut le post-traitement de service (confiance 0,25 et IoU 0,45) et
+est résum\'ee par la m\'ediane de trois répétitions. La sélection exige une
+chute de mAP au plus égale \`a 0,015; la latence ne prime que si la variante la
+plus rapide gagne au moins 5\,\% sur la suivante, sinon le plus petit fichier
+est retenu. Les résultats détaillés et les diagnostics INT8 sont publiés dans
+\texttt{docs/RESULTS.md}.
+
+Une expérience de sur-échantillonnage des classes rares
+(\texttt{rare\_boost}) a été conçue, mais n'a pas pu être entraînée faute de
+quota GPU ; elle est listée en perspectives.
 
 \end{document}

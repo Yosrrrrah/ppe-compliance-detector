@@ -72,13 +72,16 @@ stages:
           cache: false
 
   evaluate_export:
-    cmd: python -m src.models.evaluate --name ${export.best_run}
+    cmd: python -m src.models.evaluate
     deps:
       - src/models/evaluate.py
+      - src/models/run_selection.py
       - src/utils/visualize.py
       - backend/app/inference.py
       - VERSION
-      - models/${export.best_run}
+      - models/baseline
+      - models/bigger
+      - models/tuned_aug
       - data/processed
     params:
       - export

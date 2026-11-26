@@ -8,11 +8,16 @@ from pathlib import Path
 
 import pytest
 import yaml
-from ultralytics.utils import ASSETS_URL
 
-from src.data.dataset import _ssl_context
-from src.models import train as train_module
-from src.models.architecture import CLASS_NAMES
+pytest.importorskip("mlflow")
+pytest.importorskip("torch")
+pytest.importorskip("ultralytics")
+
+from ultralytics.utils import ASSETS_URL  # noqa: E402
+
+from src.data.dataset import _ssl_context  # noqa: E402
+from src.models import train as train_module  # noqa: E402
+from src.models.architecture import CLASS_NAMES  # noqa: E402
 
 pytestmark = pytest.mark.slow
 

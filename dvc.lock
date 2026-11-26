@@ -80,3 +80,67 @@ stages:
       md5: ae31a0326b5a439f7e77840f418a22c8.dir
       size: 23855320
       nfiles: 25
+  train_bigger:
+    cmd: python -m src.models.train --name bigger
+    deps:
+    - path: data/processed
+      hash: md5
+      md5: b6e166a1ce7e55d1e50f3b546d9fc5cc.dir
+      size: 124221108
+      nfiles: 2003
+    - path: src/models/train.py
+      hash: md5
+      md5: dea198ef5ecda35b1cf007a2282a8bc2
+      size: 22250
+    params:
+      params.yaml:
+        bigger:
+          model: yolo11s.pt
+          epochs: 100
+          imgsz: 640
+          batch: 16
+          patience: 30
+    outs:
+    - path: metrics/bigger.json
+      hash: md5
+      md5: a16fd8313afc5fe4b230fd8f44b57421
+      size: 564
+    - path: models/bigger
+      hash: md5
+      md5: 229651aad04b2eb9a34298788a8c827d.dir
+      size: 49179366
+      nfiles: 25
+  train_tuned_aug:
+    cmd: python -m src.models.train --name tuned_aug
+    deps:
+    - path: data/processed
+      hash: md5
+      md5: b6e166a1ce7e55d1e50f3b546d9fc5cc.dir
+      size: 124221108
+      nfiles: 2003
+    - path: src/models/train.py
+      hash: md5
+      md5: dea198ef5ecda35b1cf007a2282a8bc2
+      size: 22250
+    params:
+      params.yaml:
+        tuned_aug:
+          model: yolo11s.pt
+          epochs: 100
+          imgsz: 640
+          batch: 16
+          patience: 30
+          mosaic: 1.0
+          mixup: 0.1
+          copy_paste: 0.1
+          close_mosaic: 10
+    outs:
+    - path: metrics/tuned_aug.json
+      hash: md5
+      md5: 6bf262ff5070d9c2b76ce040946a8f89
+      size: 566
+    - path: models/tuned_aug
+      hash: md5
+      md5: 6d9f6482045d55dc180a5a094fd2bc75.dir
+      size: 49219802
+      nfiles: 25
